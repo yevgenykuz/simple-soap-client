@@ -2,6 +2,7 @@ package com.yevgenyk.simplesoapclient;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -13,7 +14,9 @@ import javax.xml.xpath.XPathExpressionException;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,6 +39,26 @@ class XmlUtilitiesTest {
         Document document = XmlUtilities.xmlStringToDocument(testXml);
         NodeList actual = document.getElementsByTagName("age");
         assertEquals("3", actual.item(0).getTextContent());
+    }
+
+    @Test
+    void xmlStringToDocumentNegativeRejectsExternalEntity(@TempDir Path tempDir) throws IOException {
+        Path localFile = tempDir.resolve("local-file.txt");
+        Files.write(localFile, "local file contents".getBytes(StandardCharsets.UTF_8));
+        String xxe = "<?xml version=\"1.0\"?>\n" +
+                "<!DOCTYPE zoo [<!ENTITY xxe SYSTEM \"" + localFile.toUri() + "\">]>\n" +
+                "<zoo><name>&xxe;</name></zoo>";
+        assertThrows(SAXException.class, () -> XmlUtilities.xmlStringToDocument(xxe));
+    }
+
+    @Test
+    void xmlStringToDocumentNegativeRejectsEntityExpansion() {
+        String billionLaughs = "<?xml version=\"1.0\"?>\n" +
+                "<!DOCTYPE lolz [<!ENTITY lol \"lol\">" +
+                "<!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">" +
+                "<!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">]>\n" +
+                "<lolz>&lol3;</lolz>";
+        assertThrows(SAXException.class, () -> XmlUtilities.xmlStringToDocument(billionLaughs));
     }
 
     @Test

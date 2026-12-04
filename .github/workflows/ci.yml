@@ -1,6 +1,12 @@
 name: "CI"
 
-on: [push, pull_request]
+on:
+  # Every PR, and every push to a branch that has an open PR (no runs for branches without a PR)
+  pull_request:
+  # After a merge, so main has CI results and a Codecov baseline to compare PRs against
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
