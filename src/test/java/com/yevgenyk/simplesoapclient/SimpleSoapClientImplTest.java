@@ -9,6 +9,8 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPathExpressionException;
 import java.io.File;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
@@ -88,6 +90,92 @@ class SimpleSoapClientImplTest {
                 () -> client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
         assertTrue(simpleSoapClientException.getMessage()
                 .contains("HTTP response was \"Server Error\". Server returned:"));
+    }
+
+    @Test
+    void sendSoapRequestSucceedsOn2xxWhateverTheReasonPhrase() throws SimpleSoapClientException {
+        wireMockServer = new WireMockServer();
+        wireMockServer.start();
+        stubFor(post("/calculator.asmx?op=Add")
+                .willReturn(aResponse().withStatus(200).withStatusMessage("Fine")
+                        .withHeader("Content-Type", "text/xml; charset=utf-8")
+                        .withBody("<AddResult>4</AddResult>")));
+        SimpleSoapClient client = new SimpleSoapClientImpl("http://0.0.0.0:8080/calculator", "http://tempuri.org",
+                "Add");
+        assertEquals("<AddResult>4</AddResult>",
+                client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
+    }
+
+    @Test
+    void sendSoapRequestNegativeErrorWithoutBody() throws SimpleSoapClientException {
+        wireMockServer = new WireMockServer();
+        wireMockServer.start();
+        stubFor(post("/calculator.asmx?op=Add").willReturn(aResponse().withStatus(HTTP_INTERNAL_ERROR)));
+        SimpleSoapClient client = new SimpleSoapClientImpl("http://0.0.0.0:8080/calculator", "http://tempuri.org",
+                "Add");
+        SimpleSoapClientException simpleSoapClientException = assertThrows(SimpleSoapClientException.class,
+                () -> client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
+        assertTrue(simpleSoapClientException.getMessage().startsWith("HTTP response was \""));
+    }
+
+    @Test
+    void sendSoapRequestDecodesResponseWithCharsetFromContentType() throws SimpleSoapClientException {
+        wireMockServer = new WireMockServer();
+        wireMockServer.start();
+        String body = "<r>café</r>\r\n<r>naïve</r>";
+        stubFor(post("/calculator.asmx?op=Add")
+                .willReturn(aResponse().withStatus(200)
+                        .withHeader("Content-Type", "text/xml; charset=ISO-8859-1")
+                        .withBody(body.getBytes(StandardCharsets.ISO_8859_1))));
+        SimpleSoapClient client = new SimpleSoapClientImpl("http://0.0.0.0:8080/calculator", "http://tempuri.org",
+                "Add");
+        // Decoded with the declared charset, line endings untouched
+        assertEquals(body, client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
+    }
+
+    @Test
+    void sendSoapRequestDecodesResponseAsUtf8ByDefault() throws SimpleSoapClientException {
+        wireMockServer = new WireMockServer();
+        wireMockServer.start();
+        String body = "<r>שלום café</r>";
+        stubFor(post("/calculator.asmx?op=Add")
+                .willReturn(aResponse().withStatus(200)
+                        .withHeader("Content-Type", "text/xml")
+                        .withBody(body.getBytes(StandardCharsets.UTF_8))));
+        SimpleSoapClient client = new SimpleSoapClientImpl("http://0.0.0.0:8080/calculator", "http://tempuri.org",
+                "Add");
+        assertEquals(body, client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
+    }
+
+    @Test
+    void sendSoapRequestNegativeReadTimeout() throws SimpleSoapClientException {
+        wireMockServer = new WireMockServer();
+        wireMockServer.start();
+        stubFor(post("/calculator.asmx?op=Add")
+                .willReturn(okTextXml("<AddResult>4</AddResult>").withFixedDelay(2000)));
+        SimpleSoapClient client = new SimpleSoapClientImpl("http://0.0.0.0:8080/calculator", "http://tempuri.org",
+                "Add", 1000, 200);
+        SimpleSoapClientException simpleSoapClientException = assertThrows(SimpleSoapClientException.class,
+                () -> client.sendSoapRequest(new File("src/test/resources/requestExample.xml")));
+        assertInstanceOf(SocketTimeoutException.class, simpleSoapClientException.getCause());
+    }
+
+    @Test
+    void sendSoapRequestNegativeTimeoutIsNegative() {
+        SimpleSoapClientException simpleSoapClientException = assertThrows(SimpleSoapClientException.class,
+                () -> new SimpleSoapClientImpl("http://www.dneonline.com/calculator", "http://tempuri.org", "Add",
+                        -1, 0));
+        assertEquals("Timeouts must not be negative", simpleSoapClientException.getMessage());
+    }
+
+    @Test
+    void charsetOf() {
+        assertEquals(StandardCharsets.UTF_8, SimpleSoapClientImpl.charsetOf(null));
+        assertEquals(StandardCharsets.UTF_8, SimpleSoapClientImpl.charsetOf("text/xml"));
+        assertEquals(StandardCharsets.UTF_8, SimpleSoapClientImpl.charsetOf("text/xml; charset=no-such-charset"));
+        assertEquals(StandardCharsets.UTF_16, SimpleSoapClientImpl.charsetOf("text/xml; CharSet=\"UTF-16\""));
+        assertEquals(StandardCharsets.ISO_8859_1,
+                SimpleSoapClientImpl.charsetOf("application/soap+xml; action=x; charset=iso-8859-1"));
     }
 
     @Test
