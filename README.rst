@@ -56,48 +56,33 @@ License
 Release instructions
 --------------------
 
-To publish artifacts to central maven repository via Sonatype OSSRH, do the following:
+Releases are built, signed and uploaded locally to Maven Central via the
+`Central Publisher Portal <https://central.sonatype.com>`_, using the ``central-release`` profile.
 
-* Create a maven master password:
+One-time setup:
 
-.. code-block:: bash
+* Generate a user token at `central.sonatype.com/usertoken <https://central.sonatype.com/usertoken>`_.
+* Optionally, encrypt the token password with ``mvn --encrypt-password``
+  (needs a master password in ``~/.m2/settings-security.xml``, created with ``mvn --encrypt-master-password``).
+* Find the GPG key ID with ``gpg --list-keys --keyid-format LONG`` (``pub rsa4096/<GPG_KEY_ID>``).
+* Configure ``~/.m2/settings.xml``:
 
-    mvn --encrypt-master-password
-    # Enter password to encrypt when prompted
-    # Save encrypted password in /.m2/settings-security.xml:
-    <settingsSecurity>
-      <master>ENCRYPTED_MASTER_PASSWORD</master>
-    </settingsSecurity>
+.. code-block:: xml
 
-* Configure maven to publish when the ``ossrh-release`` profile is used:
-
-.. code-block:: bash
-
-    # Encrypt passwords for OSSRH website and for your GPG key:
-    mvn --encrypt-password
-    # Enter password to encrypt when prompted, encrypted password will be printed to stdout
-    # Get public GPG key:
-    gpg --list-keys --keyid-format LONG
-    # Copy the key ID from: "pub   rsa4096/<GPG_KEY_ID>"
-    # Add configuration in /.m2/settings.xml:
     <?xml version="1.0" encoding="UTF-8"?>
     <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
       <servers>
         <server>
-          <id>ossrh</id>
-          <username>OSSRH_WEBSITE_USER</username>
-          <password>OSSRH_WEBSITE_PASS</password>
-        </server>
-        <server>
-          <id>GPG_KEY_ID</id>
-          <passphrase>GPG_KEY_PASS</passphrase>
+          <id>central</id>
+          <username>PORTAL_TOKEN_USERNAME</username>
+          <password>PORTAL_TOKEN_PASSWORD</password>
         </server>
       </servers>
       <profiles>
         <profile>
-          <id>ossrh-release</id>
+          <id>central-release</id>
           <activation>
             <activeByDefault>false</activeByDefault>
           </activation>
@@ -108,9 +93,17 @@ To publish artifacts to central maven repository via Sonatype OSSRH, do the foll
       </profiles>
     </settings>
 
-* Remove ``-SNAPSHOT`` from version, commit and tag, and deploy with ``mvn -Possrh-release deploy``.
-* Bump version and add ``-SNAPSHOT``, commit and push.
-* Create a new release in github with the latest tag.
+Each release:
+
+* Remove ``-SNAPSHOT`` from the version, commit, and tag (``vX.Y.Z``).
+* Run ``mvn -Pcentral-release clean deploy``. It builds, signs and uploads the bundle, then waits until the portal
+  has validated it. gpg-agent asks for the GPG key passphrase when signing, unless it is still cached; the passphrase
+  is not stored in any file.
+* Check the deployment at `central.sonatype.com/publishing/deployments <https://central.sonatype.com/publishing/deployments>`_
+  and press "Publish". It can take a while until the version shows up on Maven Central. If something is wrong,
+  press "Drop" instead, fix it and deploy again.
+* Push the commit and the tag, bump the version and add ``-SNAPSHOT``, commit and push.
+* Create a new release in GitHub from the tag.
 
 -----
 

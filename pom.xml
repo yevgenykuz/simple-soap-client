@@ -74,14 +74,6 @@
         </dependency>
     </dependencies>
 
-    <!-- SNAPSHOT only distribution via sonatype (credentials are in ~/.m2/settings.xml) -->
-    <distributionManagement>
-        <snapshotRepository>
-            <id>ossrh</id>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-        </snapshotRepository>
-    </distributionManagement>
-
     <build>
         <plugins>
             <plugin>
@@ -118,14 +110,8 @@
 
     <profiles>
         <profile>
-            <id>ossrh-release</id>
-            <!-- Release distribution to maven central via sonatype (credentials are in ~/.m2/settings.xml) -->
-            <distributionManagement>
-                <repository>
-                    <id>ossrh</id>
-                    <url>https://oss.sonatype.org/service/local/staging/deploy/maven2/</url>
-                </repository>
-            </distributionManagement>
+            <id>central-release</id>
+            <!-- Release to Maven Central via the Central Publisher Portal (see "Release instructions" in README) -->
             <build>
                 <plugins>
                     <!-- Attach source jars-->
@@ -156,7 +142,7 @@
                             </execution>
                         </executions>
                     </plugin>
-                    <!-- Sign with GPG (properties are in ~/.m2/settings.xml) -->
+                    <!-- Sign with GPG (gpg.keyname is in ~/.m2/settings.xml); gpg-agent asks for the passphrase -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-gpg-plugin</artifactId>
@@ -169,28 +155,23 @@
                                     <goal>sign</goal>
                                 </goals>
                                 <configuration>
-                                    <useAgent>true</useAgent>
                                     <keyname>${gpg.keyname}</keyname>
-                                    <passphraseServerId>${gpg.keyname}</passphraseServerId>
-                                    <gpgArguments>
-                                        <arg>--batch</arg>
-                                        <arg>--pinentry-mode</arg>
-                                        <arg>loopback</arg>
-                                    </gpgArguments>
                                 </configuration>
                             </execution>
                         </executions>
                     </plugin>
-                    <!-- Auto-release in OSSRH -->
+                    <!-- Upload to the Central Publisher Portal on "mvn deploy" (token is in ~/.m2/settings.xml).
+                         The deployment is validated, then waits for a manual "Publish" in the portal. -->
                     <plugin>
-                        <groupId>org.sonatype.plugins</groupId>
-                        <artifactId>nexus-staging-maven-plugin</artifactId>
-                        <version>1.7.0</version>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
                         <extensions>true</extensions>
                         <configuration>
-                            <serverId>ossrh</serverId>
-                            <nexusUrl>https://oss.sonatype.org/</nexusUrl>
-                            <autoReleaseAfterClose>true</autoReleaseAfterClose>
+                            <publishingServerId>central</publishingServerId>
+                            <deploymentName>${project.artifactId} ${project.version}</deploymentName>
+                            <autoPublish>false</autoPublish>
+                            <waitUntil>validated</waitUntil>
                         </configuration>
                     </plugin>
                 </plugins>
