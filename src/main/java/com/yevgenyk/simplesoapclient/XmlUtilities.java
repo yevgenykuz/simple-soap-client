@@ -6,6 +6,7 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -30,24 +31,41 @@ public final class XmlUtilities {
 
     /**
      * Convert XML string to XML {@code Document}.
+     * <p>
+     * The parser is hardened against XML external entity (XXE) and entity expansion attacks, since the input is
+     * usually a response from a remote server: a document that contains a DOCTYPE declaration is rejected. SOAP
+     * messages must not contain one anyway (SOAP 1.1 section 3, SOAP 1.2 part 1 section 5).
      *
      * @param xmlString
      *         The string that represent an XML message
      * @return The XML response as XML {@code Document}
      * @throws ParserConfigurationException
-     *         If XML parser instantiation failed
+     *         If XML parser instantiation failed, or the parser doesn't support the required security features
      * @throws IOException
      *         If an I/O error occurs
      * @throws SAXException
-     *         If XML parsing failed
+     *         If XML parsing failed, or the document contains a DOCTYPE declaration
      */
     public static Document xmlStringToDocument(String xmlString) throws ParserConfigurationException, IOException,
             SAXException {
-        DocumentBuilderFactory documentFactory = DocumentBuilderFactory.newInstance();
-        DocumentBuilder builder = documentFactory.newDocumentBuilder();
+        DocumentBuilder builder = newSecureDocumentBuilderFactory().newDocumentBuilder();
         Document doc = builder.parse(new InputSource(new StringReader(xmlString)));
         doc.setXmlStandalone(true);
         return doc;
+    }
+
+    private static DocumentBuilderFactory newSecureDocumentBuilderFactory() throws ParserConfigurationException {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        // Rejecting DOCTYPE blocks external entities, external DTDs and entity expansion ("billion laughs") at once
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        // Defense in depth, in case the line above is ever relaxed
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
+        return factory;
     }
 
     /**
@@ -63,6 +81,7 @@ public final class XmlUtilities {
      */
     public static String xmlDocumentToString(Document doc, boolean omitXmlDeclaration) throws TransformerException {
         TransformerFactory tf = TransformerFactory.newInstance();
+        tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         Transformer transformer = tf.newTransformer();
         transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, omitXmlDeclaration ? "yes" : "no");
         transformer.setOutputProperty(OutputKeys.DOCTYPE_PUBLIC, "yes");
